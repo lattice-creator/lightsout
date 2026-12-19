@@ -49,6 +49,35 @@ button{font:inherit;color:inherit;cursor:pointer}
 .modes .chip{flex:1;font-weight:700}
 .cell.x::before{content:"×";position:absolute;inset:0;display:flex;align-items:center;justify-content:center;
   font-size:1.9rem;font-weight:700;line-height:1;opacity:.75}
+.head{display:flex;justify-content:space-between;align-items:flex-start;gap:8px}
+.head .chip{flex-shrink:0}
+.tut{position:fixed;inset:0;z-index:10;background:rgba(10,15,30,.82);display:flex;align-items:center;justify-content:center;
+  padding:calc(16px + env(safe-area-inset-top,0px)) 16px calc(16px + env(safe-area-inset-bottom,0px))}
+.tut[hidden]{display:none}
+.tutbox{background:var(--bg);border-radius:18px;width:100%;max-width:420px;padding:16px 18px 18px;
+  display:flex;flex-direction:column;gap:12px;box-shadow:0 8px 40px rgba(0,0,0,.5)}
+.tuttop{display:flex;justify-content:space-between;align-items:center}
+.dots{display:flex;gap:8px}
+.dots i{width:9px;height:9px;border-radius:50%;background:var(--panel)}
+.dots i.cur{background:var(--accent)}
+.link{background:none;border:0;color:var(--sub);text-decoration:underline;min-height:44px;padding:0 8px}
+.tutbox h2{margin:0;font-size:1.25rem}
+.tutbox p{margin:0;font-size:1rem;line-height:1.7;min-height:8.5em}
+.tutfig span.primary,.tutfig span.secondary{display:flex;align-items:center;justify-content:center}
+.tutfig{display:flex;align-items:center;justify-content:center;gap:12px;min-height:150px;
+  background:rgba(0,0,0,.2);border-radius:14px;padding:14px}
+.tutfig .col{display:flex;flex-direction:column;align-items:center;gap:10px}
+.tutfig .chip{pointer-events:none;min-height:36px;padding:4px 14px}
+.arrow{font-size:1.6rem;color:var(--accent)}
+.tutbtns{display:flex;gap:8px}
+.tutbtns .primary{flex:2}
+.tutbtns .secondary{flex:1}
+.mini{display:grid;gap:5px;padding:8px;background:var(--panel);border-radius:10px}
+.mini .cell{width:2.3rem;height:2.3rem;border-radius:7px}
+.mini .hint{font-size:1.1rem}
+.mini .cell.x::before{font-size:1.3rem}
+.mini .cell.mark::after{border-width:2px}
+.mini .cell.tap::before{content:"";position:absolute;inset:22%;border:3px solid #fff;border-radius:50%}
 .paintrow{display:flex;align-items:center;gap:10px;min-height:44px;color:var(--sub);font-size:.95rem}
 .paintrow[hidden]{display:none}
 .paintrow input{width:22px;height:22px;accent-color:var(--accent)}
@@ -80,9 +109,12 @@ button{font:inherit;color:inherit;cursor:pointer}
 </head>
 <body>
 <main>
-  <div>
+  <div class="head">
+   <div>
     <h1>あかりを消して</h1>
     <p class="lead">マスをタップすると、そのマスと上下左右が反転します。すべて消せばクリアです。</p>
+   </div>
+   <button class="chip" id="howto">あそびかた</button>
   </div>
   <div class="bar">
     <div class="sizes" role="group" aria-label="盤面サイズ">
@@ -116,6 +148,15 @@ button{font:inherit;color:inherit;cursor:pointer}
   </div>
   <p class="note">行と列の数字は「その列で、あと何マス押すか」です。押したマスには○印が付き、数字が減ります。押しすぎると赤くなります。「× メモ」に切り替えると、押さないマスに×印を付けられます（ライトは変わりません）。「なぞってバツ」がオンなら、指でなぞって×を続けて付けたり外したりできます。「5×5 難」では一部のヒントが「？」で隠れています。解き方はひとつだけです。タイムは問題が出た瞬間から計ります。ベストは盤面サイズごとに、この端末に保存されます。</p>
 </main>
+<div id="tut" class="tut" role="dialog" aria-modal="true" aria-labelledby="tutTitle" hidden>
+  <div class="tutbox">
+    <div class="tuttop"><div class="dots" id="tutDots"></div><button class="link" id="tutSkip">スキップ</button></div>
+    <h2 id="tutTitle"></h2>
+    <div class="tutfig" id="tutFig"></div>
+    <p id="tutText"></p>
+    <div class="tutbtns"><button class="secondary" id="tutPrev">戻る</button><button class="primary" id="tutNext">つぎへ</button></div>
+  </div>
+</div>
 <script>
 (function(){
   var n=3, lit=[], mark=[], rowH=[], colH=[], moves=0, won=false, t0=0, timerId=null, xm=[], mode='press', hard=false, rowV=[], colV=[], paintOn=true, initLit=[], painting=false, paintVal=false, cellEls=[];
@@ -138,6 +179,10 @@ button{font:inherit;color:inherit;cursor:pointer}
   }
   function setBest(ms){try{localStorage.setItem(bestKey(),String(ms));}catch(e){}}
   function showBest(){var b=getBest();bestEl.textContent=b===null?'--':fmt(b);}
+  function resumeTimer(){
+    stopTimer();
+    timerId=setInterval(function(){timeEl.textContent=fmt(Date.now()-t0);},250);
+  }
   function stopTimer(){if(timerId){clearInterval(timerId);timerId=null;}}
   function startTimer(){
     stopTimer();
@@ -419,8 +464,86 @@ button{font:inherit;color:inherit;cursor:pointer}
   window.addEventListener('pointerup',stopPaint);
   window.addEventListener('pointercancel',stopPaint);
 
+  // ---- チュートリアル ----
+  var TUT_KEY='akari-tutorial-done', tutStep=0, pausedAt=0;
+  var tutEl=document.getElementById('tut');
+  function has(list,r,c){
+    return (list||[]).some(function(q){return q[0]===r&&q[1]===c;});
+  }
+  function hintHTML(v){
+    return '<div class="hint'+(v===null?' hid':v===0?' done':'')+'">'+(v===null?'？':v)+'</div>';
+  }
+  function mb(o){
+    var hint=!!o.hr, tr=(hint?'1.4rem ':'')+'repeat(3,2.3rem)', h='', r, c, v, cls;
+    h+='<div class="mini" style="grid-template-columns:'+tr+';grid-template-rows:'+tr+'">';
+    if(hint){
+      h+='<div></div>';
+      for(c=0;c<3;c++){h+=hintHTML(o.hc[c]);}
+    }
+    for(r=0;r<3;r++){
+      if(hint){h+=hintHTML(o.hr[r]);}
+      for(c=0;c<3;c++){
+        cls='cell'+(has(o.lit,r,c)?' on':'')+(has(o.marks,r,c)?' mark':'')+(has(o.xs,r,c)?' x':'')+(o.tap&&o.tap[0]===r&&o.tap[1]===c?' tap':'');
+        h+='<div class="'+cls+'"></div>';
+      }
+    }
+    return h+'</div>';
+  }
+  var PLUS=[[0,1],[1,0],[1,1],[1,2],[2,1]], RING=[[0,1],[1,0],[1,2],[2,1]];
+  var TUT=[
+    {t:'マスを押すと反転します',
+     f:function(){return mb({tap:[1,1]})+'<span class="arrow">→</span>'+mb({lit:PLUS});},
+     x:'マスをタップすると、そのマスと、上下左右にとなり合うマスのあかりが、ついたり消えたりします。'},
+    {t:'ゴールは、全部消すこと',
+     f:function(){return mb({lit:PLUS})+'<span class="arrow">→</span>'+mb({});},
+     x:'盤面のあかりを、すべて消せばクリアです。早く消せるほど、タイムの記録が良くなります。'},
+    {t:'数字は、押す回数のヒント',
+     f:function(){return mb({lit:RING,hr:[0,2,1],hc:[1,1,1],marks:[[0,1]]});},
+     x:'行と列の数字は、その行・列で「あと何マス押すか」です。押したマスには○が付いて数字が減り、押しすぎると赤くなります。答えは1通りだけなので、ヒントから必ず決められます。'},
+    {t:'×メモで、押さない場所を記録',
+     f:function(){return '<div class="col">'+mb({lit:RING,hr:[0,2,1],hc:[1,1,1],marks:[[0,1]],xs:[[0,0],[2,2]]})+
+       '<div><span class="chip" aria-pressed="false">押す</span> <span class="chip" aria-pressed="true">× メモ</span></div></div>';},
+     x:'「× メモ」に切り替えると、押さないと決めたマスに×印を付けられます。ライトは変わらないので、推理のメモに使えます。'},
+    {t:'行き詰まったら「最初から」',
+     f:function(){return '<div class="actions" style="width:100%"><span class="primary">新しい問題</span><span class="secondary">最初から</span></div>';},
+     x:'「最初から」を押すと、同じ問題をやり直せます（タイムは続きます）。「新しい問題」を押すと、別の問題に変わります。'}
+  ];
+  function renderTut(){
+    var st=TUT[tutStep], dots='', i;
+    document.getElementById('tutTitle').textContent=st.t;
+    document.getElementById('tutFig').innerHTML=st.f();
+    document.getElementById('tutText').textContent=st.x;
+    for(i=0;i<TUT.length;i++)dots+='<i'+(i===tutStep?' class="cur"':'')+'></i>';
+    document.getElementById('tutDots').innerHTML=dots;
+    document.getElementById('tutPrev').style.visibility=tutStep?'visible':'hidden';
+    document.getElementById('tutNext').textContent=tutStep===TUT.length-1?'はじめる':'つぎへ';
+  }
+  function openTut(){
+    tutStep=0;
+    if(timerId){pausedAt=Date.now();stopTimer();}
+    tutEl.hidden=false;
+    renderTut();
+    document.getElementById('tutNext').focus();
+  }
+  function closeTut(){
+    tutEl.hidden=true;
+    try{localStorage.setItem(TUT_KEY,'1');}catch(e){}
+    if(pausedAt){t0+=Date.now()-pausedAt;pausedAt=0;resumeTimer();}
+    document.getElementById('howto').focus();
+  }
+  document.getElementById('howto').addEventListener('click',openTut);
+  document.getElementById('tutSkip').addEventListener('click',closeTut);
+  document.getElementById('tutPrev').addEventListener('click',function(){if(tutStep>0){tutStep--;renderTut();}});
+  document.getElementById('tutNext').addEventListener('click',function(){
+    if(tutStep===TUT.length-1){closeTut();}else{tutStep++;renderTut();}
+  });
+  document.addEventListener('keydown',function(e){if(e.key==='Escape'&&!tutEl.hidden)closeTut();});
+
   updatePaintUI();
   newGame();
+  var seen=null;
+  try{seen=localStorage.getItem(TUT_KEY);}catch(e){}
+  if(!seen)openTut();
 })();
 </script>
 </body>
