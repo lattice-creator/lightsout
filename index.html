@@ -83,6 +83,11 @@ button{font:inherit;color:inherit;cursor:pointer}
 .mini .cell.mark::after{border-width:2px}
 .mini .cell.tap::before{content:"";position:absolute;inset:22%;border:3px solid #fff;border-radius:50%}
 .boardwrap{position:relative}
+.hint2{flex-direction:column;line-height:1.2;font-weight:700;white-space:nowrap}
+.hint2 .done{color:var(--sub);opacity:.55}
+.hint2 .over{color:var(--over)}
+.legend{margin:0;color:var(--sub);font-size:.85rem;line-height:1.6}
+.legend[hidden]{display:none}
 #pause{position:absolute;inset:0;z-index:5;background:var(--panel);border-radius:14px;
   display:flex;flex-direction:column;align-items:center;justify-content:center;gap:16px}
 #pause[hidden]{display:none}
@@ -161,6 +166,7 @@ button{font:inherit;color:inherit;cursor:pointer}
     <button class="chip" data-mode="x" aria-pressed="false">× メモ</button>
   </div>
   <label class="paintrow" id="paintRow" hidden><input type="checkbox" id="paintOn" checked><span>なぞってバツを付ける</span></label>
+  <p class="legend" id="legend" hidden>②×1 は「2回押すマスが1つ」、①×2 は「1回押すマスが2つ」という意味です。</p>
   <div class="actions">
     <button class="primary" id="new">新しい問題</button>
     <button class="secondary" id="reset">最初から</button>
@@ -177,7 +183,7 @@ button{font:inherit;color:inherit;cursor:pointer}
 </div>
 <script>
 (function(){
-  var n=3, lit=[], mark=[], rowH=[], colH=[], moves=0, won=false, t0=0, timerId=null, xm=[], mode='press', hard=false, nohint=false, tri=false, K=2, solPC=[], paused=false, pauseStart=0, rowV=[], colV=[], paintOn=true, autoX=[], initLit=[], painting=false, paintVal=false, cellEls=[];
+  var n=3, lit=[], mark=[], rowH=[], colH=[], moves=0, won=false, t0=0, timerId=null, xm=[], mode='press', hard=false, nohint=false, tri=false, K=2, solPC=[], paused=false, pauseStart=0, h2r=[], h1r=[], h2c=[], h1c=[], rowV=[], colV=[], paintOn=true, autoX=[], initLit=[], painting=false, paintVal=false, cellEls=[];
   var board=document.getElementById('board');
   var timeEl=document.getElementById('time');
   var bestEl=document.getElementById('best');
@@ -287,10 +293,12 @@ button{font:inherit;color:inherit;cursor:pointer}
     do{
       lit=[]; solPC=[];
       rowH=new Array(n).fill(0); colH=new Array(n).fill(0);
+      h2r=new Array(n).fill(0); h1r=new Array(n).fill(0); h2c=new Array(n).fill(0); h1c=new Array(n).fill(0);
       for(r=0;r<n;r++){lit.push(new Array(n).fill(0));solPC.push(new Array(n).fill(0));}
       for(r=0;r<n;r++)for(c=0;c<n;c++){
         u=Math.random(); pc=u<0.4?0:u<0.7?1:2;
         solPC[r][c]=pc; rowH[r]+=pc; colH[c]+=pc;
+        if(pc===2){h2r[r]++;h2c[c]++;}else if(pc===1){h1r[r]++;h1c[c]++;}
         if(pc)bump(r,c,3-pc);
       }
     }while(!lit.some(function(row){return row.some(Boolean);}));
@@ -351,6 +359,22 @@ button{font:inherit;color:inherit;cursor:pointer}
     return {r:rr,c:cr};
   }
 
+  function remainingTri(){
+    var o={r2:h2r.slice(),r1:h1r.slice(),c2:h2c.slice(),c1:h1c.slice()}, r, c, m;
+    for(r=0;r<n;r++)for(c=0;c<n;c++){
+      m=mark[r][c];
+      if(m===2){o.r2[r]--;o.c2[c]--;}else if(m===1){o.r1[r]--;o.c1[c]--;}
+    }
+    return o;
+  }
+  function hcls(v){return v<0?'over':v===0?'done':'';}
+  function hintTriEl(a,b){
+    var d=document.createElement('div');
+    d.className='hint hint2';
+    d.style.fontSize=(n===3?'1.05rem':'.78rem');
+    d.innerHTML='<span class="'+hcls(a)+'">②×'+a+'</span><span class="'+hcls(b)+'">①×'+b+'</span>';
+    return d;
+  }
   function hintEl(v){
     var d=document.createElement('div');
     d.className='hint'+(v===null?' hid':v===0?' done':v<0?' over':'');
@@ -379,15 +403,15 @@ button{font:inherit;color:inherit;cursor:pointer}
   }
 
   function render(){
-    var rem=remaining(), r, c, d, b;
+    var rem=remaining(), rt=tri?remainingTri():null, r, c, d, b;
     autoX=[];
     for(r=0;r<n;r++)autoX.push(new Array(n).fill(false));
     if(!nohint){
       for(r=0;r<n;r++)for(c=0;c<n;c++){
-        if(!mark[r][c]&&(rem.r[r]===0||rem.c[c]===0))autoX[r][c]=true;
+        if(!mark[r][c]&&(tri?((rt.r2[r]===0&&rt.r1[r]===0)||(rt.c2[c]===0&&rt.c1[c]===0)):(rem.r[r]===0||rem.c[c]===0)))autoX[r][c]=true;
       }
     }
-    var ht=nohint?'':'0.6fr ';
+    var ht=nohint?'':(tri?'0.95fr ':'0.6fr ');
     board.style.gridTemplateColumns=ht+'repeat('+n+',1fr)';
     board.style.gridTemplateRows=ht+'repeat('+n+',1fr)';
     board.innerHTML='';
@@ -395,10 +419,10 @@ button{font:inherit;color:inherit;cursor:pointer}
     cellEls=[];
     if(!nohint){
       board.appendChild(document.createElement('div'));
-      for(c=0;c<n;c++)board.appendChild(hintEl(rem.c[c]));
+      for(c=0;c<n;c++)board.appendChild(tri?hintTriEl(rt.c2[c],rt.c1[c]):hintEl(rem.c[c]));
     }
     for(r=0;r<n;r++){
-      if(!nohint)board.appendChild(hintEl(rem.r[r]));
+      if(!nohint)board.appendChild(tri?hintTriEl(rt.r2[r],rt.r1[r]):hintEl(rem.r[r]));
       for(c=0;c<n;c++){
         b=document.createElement('button');
         b.className=cellClass(r,c);
@@ -455,6 +479,7 @@ button{font:inherit;color:inherit;cursor:pointer}
       n=+btn.dataset.n;
       tri=btn.dataset.k==='3'; K=tri?3:2;
       board.classList.toggle('tri',tri);
+      document.getElementById('legend').hidden=!tri;
       document.querySelectorAll('.sizes .chip').forEach(function(x){
         x.setAttribute('aria-pressed',x===btn?'true':'false');
       });
